@@ -35,6 +35,26 @@ npx newman@6 run collections/petstore-collection.json \
 npx newman@6 run collections/petstore-collection.json --env-var baseUrl=http://localhost:8080/api/v3
 ```
 
+З HTML-звітом (потрібен `npm install --global newman@6 newman-reporter-htmlextra@1`):
+
+```bash
+newman run collections/petstore-collection.json \
+  -r cli,json,htmlextra \
+  --reporter-json-export results/newman-report.json \
+  --reporter-htmlextra-export reports/index.html
+```
+
+## Запуск у GitHub Actions
+
+Workflow `.github/workflows/newman.yml` — "API regression (Newman)":
+
+- запускається на push у `main`, коли змінюється колекція або workflow, і вручну (Actions → API regression (Newman) → Run workflow);
+- job `newman`: Node 20, newman@6, репортери cli, json і htmlextra;
+- артефакти прогону: `newman-json-report` (JSON) і `newman-html-report` (HTML);
+- job `publish-report` публікує HTML-звіт на GitHub Pages для запусків з `main`, навіть коли assertions падають, але лише якщо Newman створив звіт.
+
+Останній звіт: <https://oksanafay.github.io/ai-api-testing/>
+
 ## Структура
 
 ```

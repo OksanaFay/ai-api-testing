@@ -16,6 +16,8 @@ jobs:
     name: Run Newman collection
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      report_ready: ${{ steps.report.outputs.ready }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -25,14 +27,26 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install Newman
-        run: npm install --global newman@6
+      - name: Install Newman and HTML reporter
+        run: npm install --global newman@6 newman-reporter-htmlextra@1
 
       - name: Run collection
         run: |
           newman run collections/petstore-collection.json \
-            --reporters cli,json \
-            --reporter-json-export results/newman-report.json
+            --reporters cli,json,htmlextra \
+            --reporter-json-export results/newman-report.json \
+            --reporter-htmlextra-export reports/index.html \
+            --reporter-htmlextra-title "Petstore API regression"
+
+      - name: Check HTML report
+        id: report
+        if: always()
+        run: |
+          if [ -f reports/index.html ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload JSON report
         if: always()
@@ -41,3 +55,37 @@ jobs:
           name: newman-json-report
           path: results/newman-report.json
           if-no-files-found: warn
+
+      - name: Upload HTML report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: newman-html-report
+          path: reports/index.html
+          if-no-files-found: warn
+
+      - name: Prepare GitHub Pages artifact
+        if: always() && github.ref == 'refs/heads/main' && steps.report.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: reports
+
+  publish-report:
+    name: Publish HTML report to GitHub Pages
+    needs: newman
+    # Runs on main even when assertions fail, but only if Newman produced a report.
+    if: always() && github.ref == 'refs/heads/main' && needs.newman.outputs.report_ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
