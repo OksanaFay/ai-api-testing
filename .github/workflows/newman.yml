@@ -6,14 +6,100 @@ on:
     paths:
       - "collections/**"
       - ".github/workflows/newman.yml"
+  schedule:
+    # Every Monday at 07:00 UTC; runs the regression only if Jira has tickets Ready for QA.
+    - cron: "0 7 * * 1"
   workflow_dispatch:
+    inputs:
+      jira_gate:
+        description: "Check Jira first: run the regression only if api-testing tickets are Ready for QA"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  jira-gate:
+    name: Jira gate (Ready for QA)
+    # Scheduled runs always go through the gate; manual runs only with jira_gate=true.
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.jira_gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_regression: ${{ steps.search.outputs.run_regression }}
+    env:
+      JIRA_BASE_URL: https://oksfaychak.atlassian.net
+      JIRA_JQL: project = KAN AND labels = "api-testing" AND status = "Ready for QA"
+      JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+      JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+    steps:
+      - name: Check Jira secrets
+        run: |
+          if [ -z "$JIRA_EMAIL" ] || [ -z "$JIRA_API_TOKEN" ]; then
+            echo "::error title=Jira gate::Secrets JIRA_EMAIL and JIRA_API_TOKEN are not set (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: Verify Jira login (/rest/api/3/myself)
+        run: |
+          code=$(curl -sS -o myself.json -w '%{http_code}' \
+            -u "$JIRA_EMAIL:$JIRA_API_TOKEN" -H 'Accept: application/json' \
+            "$JIRA_BASE_URL/rest/api/3/myself" || echo "000")
+          account_id=$(jq -r '.accountId // empty' myself.json 2>/dev/null || true)
+          account_type=$(jq -r '.accountType // empty' myself.json 2>/dev/null || true)
+          if [ "$code" != "200" ] || [ -z "$account_id" ] || [ "$account_type" != "atlassian" ]; then
+            echo "::error title=Jira gate::Jira login failed (HTTP $code). Check JIRA_EMAIL and JIRA_API_TOKEN. Without a real login Jira answers anonymously and the search would find 0 tickets."
+            exit 1
+          fi
+          name=$(jq -r '.displayName' myself.json)
+          echo "Logged in to Jira as: $name"
+          {
+            echo "### Jira gate"
+            echo ""
+            echo "Logged in to Jira as **$name**."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Search api-testing tickets in Ready for QA
+        id: search
+        run: |
+          body=$(jq -n --arg jql "$JIRA_JQL" '{jql: $jql, fields: ["summary", "status"], maxResults: 50}')
+          code=$(curl -sS -o search.json -w '%{http_code}' \
+            -u "$JIRA_EMAIL:$JIRA_API_TOKEN" \
+            -H 'Accept: application/json' -H 'Content-Type: application/json' \
+            -X POST --data "$body" "$JIRA_BASE_URL/rest/api/3/search/jql" || echo "000")
+          if [ "$code" != "200" ]; then
+            echo "::error title=Jira gate::Jira search failed (HTTP $code)."
+            jq -r '.errorMessages // empty' search.json 2>/dev/null || true
+            exit 1
+          fi
+          count=$(jq '.issues | length' search.json)
+          {
+            echo ""
+            echo "JQL: \`$JIRA_JQL\`"
+            echo ""
+            echo "Tickets found: **$count**"
+            echo ""
+            jq -r --arg base "$JIRA_BASE_URL" \
+              '.issues[] | "- [\(.key)](\($base)/browse/\(.key)) \(.fields.summary) (\(.fields.status.name))"' search.json
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Tickets found: $count"
+          if [ "$count" -gt 0 ]; then
+            echo "run_regression=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_regression=false" >> "$GITHUB_OUTPUT"
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "No tickets are Ready for QA, so the regression is skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   newman:
     name: Run Newman collection
+    needs: jira-gate
+    # Push and plain manual runs skip the gate; gated runs need at least one ticket Ready for QA.
+    if: >-
+      !cancelled() &&
+      (needs.jira-gate.result == 'skipped' ||
+       (needs.jira-gate.result == 'success' && needs.jira-gate.outputs.run_regression == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -73,8 +159,11 @@ jobs:
   publish-report:
     name: Publish HTML report to GitHub Pages
     needs: newman
-    # Runs on main even when assertions fail, but only if Newman produced a report.
-    if: always() && github.ref == 'refs/heads/main' && needs.newman.outputs.report_ready == 'true'
+    # Only when Newman really ran and produced a report; also when assertions failed.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      (needs.newman.result == 'success' || needs.newman.result == 'failure') &&
+      needs.newman.outputs.report_ready == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write

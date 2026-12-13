@@ -48,12 +48,42 @@ newman run collections/petstore-collection.json \
 
 Workflow `.github/workflows/newman.yml` — "API regression (Newman)":
 
-- запускається на push у `main`, коли змінюється колекція або workflow, і вручну (Actions → API regression (Newman) → Run workflow);
-- job `newman`: Node 20, newman@6, репортери cli, json і htmlextra;
-- артефакти прогону: `newman-json-report` (JSON) і `newman-html-report` (HTML);
-- job `publish-report` публікує HTML-звіт на GitHub Pages для запусків з `main`, навіть коли assertions падають, але лише якщо Newman створив звіт.
+| Подія | Перевірка Jira | Регресія |
+|---|---|---|
+| push у `main` (змінилась колекція або workflow) | ні | так |
+| ручний запуск (Actions → API regression (Newman) → Run workflow) | ні | так |
+| ручний запуск з `jira_gate = true` | так | лише якщо є тікети Ready for QA |
+| розклад: щопонеділка о 07:00 UTC | так | лише якщо є тікети Ready for QA |
+
+Jobs:
+
+- `jira-gate` — лише для розкладу і ручного запуску з `jira_gate = true`:
+  - без секретів `JIRA_EMAIL` і `JIRA_API_TOKEN` падає з явною помилкою (scheduled run не пропускається мовчки);
+  - перевіряє вхід через `/rest/api/3/myself` і падає, якщо це не справжній користувач (Jira може відповісти анонімно: 200 і 0 тікетів);
+  - шукає тікети через `/rest/api/3/search/jql` з JQL `project = KAN AND labels = "api-testing" AND status = "Ready for QA"` і пише в summary запуску, від чийого імені виконано вхід, і знайдені тікети з посиланнями.
+- `newman` — Node 20, newman@6, репортери cli, json і htmlextra; артефакти `newman-json-report` і `newman-html-report`.
+- `publish-report` — публікує HTML-звіт на GitHub Pages для запусків з `main`, лише коли Newman справді відпрацював і створив звіт (також коли assertions падають).
 
 Останній звіт: <https://oksanafay.github.io/ai-api-testing/>
+
+### Секрети для перевірки Jira
+
+| Секрет | Значення |
+|---|---|
+| `JIRA_EMAIL` | email, з яким ви входите в Atlassian (власник Jira-сайту) |
+| `JIRA_API_TOKEN` | API-токен з <https://id.atlassian.com/manage-profile/security/api-tokens>, кнопка **Create API token** (не «with scopes») |
+
+Додати з терміналу (потрібен авторизований `gh`), значення вводиться в прихованому запиті:
+
+```bash
+gh secret set JIRA_EMAIL -R OksanaFay/ai-api-testing
+gh secret set JIRA_API_TOKEN -R OksanaFay/ai-api-testing
+```
+
+Або в GitHub: Settings → Secrets and variables → Actions → New repository secret.
+
+API-токен Atlassian має строк дії: до його завершення створіть новий токен і оновіть `JIRA_API_TOKEN`.
+Якщо в публічному репозиторії 60 днів немає активності, GitHub вимикає scheduled workflows — тоді увімкніть workflow знову на вкладці Actions.
 
 ## Структура
 
