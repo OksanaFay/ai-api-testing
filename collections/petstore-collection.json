@@ -1,0 +1,434 @@
+{
+  "info": {
+    "_postman_id": "bc5ab730-34e0-53b1-9f17-172f2a6ca911",
+    "name": "Petstore API regression (CRUD)",
+    "description": "CRUD regression for Swagger Petstore v3 (OpenAPI 1.0.27): create -> get -> update -> get -> delete -> verify deletion. Each run generates its own pet and deletes it at the end.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Create pet",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/pet",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "pet"
+          ]
+        },
+        "description": "addPet. Generates a unique pet and stores it in collection variables.",
+        "body": {
+          "mode": "raw",
+          "raw": "{{expectedPet}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Unique data for this run: no fixed ids or names, so parallel runs and other users don't collide.",
+              "const suffix = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);",
+              "const petId = Date.now() * 1000 + Math.floor(Math.random() * 1000); // ~1.8e15, safe integer, far from seed ids 1-10",
+              "const randomId = () => Math.floor(Math.random() * 1e9) + 1000;",
+              "const pet = {",
+              "  id: petId,",
+              "  name: `qa-pet-${suffix}`,",
+              "  category: { id: randomId(), name: `qa-category-${suffix}` },",
+              "  photoUrls: [`https://example.com/qa/${suffix}.jpg`],",
+              "  tags: [{ id: randomId(), name: `qa-tag-${suffix}` }],",
+              "  status: 'available'",
+              "};",
+              "pm.collectionVariables.set('petId', String(petId));",
+              "pm.collectionVariables.set('expectedPet', JSON.stringify(pet));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200 (addPet: Successful operation)', () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const expected = JSON.parse(pm.collectionVariables.get('expectedPet'));",
+              "const petSchema = JSON.parse(pm.collectionVariables.get('petSchema'));",
+              "",
+              "pm.test('Content-Type is application/json', () => {",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+              "});",
+              "pm.test('Body matches Pet schema', () => {",
+              "  pm.response.to.have.jsonSchema(petSchema);",
+              "});",
+              "pm.test('Pet data equals the data sent', () => {",
+              "  pm.expect(pm.response.json()).to.deep.include(expected);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Get pet",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/pet/{{petId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "pet",
+            "{{petId}}"
+          ]
+        },
+        "description": "getPetById. The stored pet equals the created one."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200 (getPetById: successful operation)', () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const expected = JSON.parse(pm.collectionVariables.get('expectedPet'));",
+              "const petSchema = JSON.parse(pm.collectionVariables.get('petSchema'));",
+              "",
+              "pm.test('Content-Type is application/json', () => {",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+              "});",
+              "pm.test('Body matches Pet schema', () => {",
+              "  pm.response.to.have.jsonSchema(petSchema);",
+              "});",
+              "pm.test('Pet data equals the data sent', () => {",
+              "  pm.expect(pm.response.json()).to.deep.include(expected);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Update pet",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/pet",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "pet"
+          ]
+        },
+        "description": "updatePet. Changes name and status.",
+        "body": {
+          "mode": "raw",
+          "raw": "{{expectedPet}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Change name and status; everything else must stay as created.",
+              "const pet = JSON.parse(pm.collectionVariables.get('expectedPet'));",
+              "pet.name = `${pet.name}-updated`;",
+              "pet.status = 'sold';",
+              "pm.collectionVariables.set('expectedPet', JSON.stringify(pet));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200 (updatePet: Successful operation)', () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const expected = JSON.parse(pm.collectionVariables.get('expectedPet'));",
+              "const petSchema = JSON.parse(pm.collectionVariables.get('petSchema'));",
+              "",
+              "pm.test('Content-Type is application/json', () => {",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+              "});",
+              "pm.test('Body matches Pet schema', () => {",
+              "  pm.response.to.have.jsonSchema(petSchema);",
+              "});",
+              "pm.test('Pet data equals the data sent', () => {",
+              "  pm.expect(pm.response.json()).to.deep.include(expected);",
+              "});",
+              "",
+              "pm.test('Id is unchanged after update', () => {",
+              "  pm.expect(String(pm.response.json().id)).to.eql(pm.collectionVariables.get('petId'));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Get updated pet",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/pet/{{petId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "pet",
+            "{{petId}}"
+          ]
+        },
+        "description": "getPetById. The update is persisted."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200 (getPetById: successful operation)', () => {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const expected = JSON.parse(pm.collectionVariables.get('expectedPet'));",
+              "const petSchema = JSON.parse(pm.collectionVariables.get('petSchema'));",
+              "",
+              "pm.test('Content-Type is application/json', () => {",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json');",
+              "});",
+              "pm.test('Body matches Pet schema', () => {",
+              "  pm.response.to.have.jsonSchema(petSchema);",
+              "});",
+              "pm.test('Pet data equals the data sent', () => {",
+              "  pm.expect(pm.response.json()).to.deep.include(expected);",
+              "});",
+              "",
+              "pm.test('Update is persisted: name and status changed', () => {",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.name).to.match(/-updated$/);",
+              "  pm.expect(body.status).to.eql('sold');",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Delete pet",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/pet/{{petId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "pet",
+            "{{petId}}"
+          ]
+        },
+        "description": "deletePet. Removes the pet created by this run (cleanup)."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 200 (deletePet: Pet deleted)', () => {",
+              "  pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Verify deletion",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/pet/{{petId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "pet",
+            "{{petId}}"
+          ]
+        },
+        "description": "getPetById. The deleted pet is no longer found."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 404 (getPetById: Pet not found)', () => {",
+              "  pm.response.to.have.status(404);",
+              "});",
+              "// Clean up run variables; the pet itself was removed by \"5. Delete pet\".",
+              "pm.collectionVariables.unset('expectedPet');",
+              "pm.collectionVariables.unset('petId');"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Pet schema from OpenAPI 1.0.27 (components.schemas.Pet), shared by all requests.",
+          "const petSchema = {",
+          "  \"type\": \"object\",",
+          "  \"required\": [",
+          "    \"name\",",
+          "    \"photoUrls\"",
+          "  ],",
+          "  \"properties\": {",
+          "    \"id\": {",
+          "      \"type\": \"integer\"",
+          "    },",
+          "    \"name\": {",
+          "      \"type\": \"string\"",
+          "    },",
+          "    \"category\": {",
+          "      \"type\": \"object\",",
+          "      \"properties\": {",
+          "        \"id\": {",
+          "          \"type\": \"integer\"",
+          "        },",
+          "        \"name\": {",
+          "          \"type\": \"string\"",
+          "        }",
+          "      }",
+          "    },",
+          "    \"photoUrls\": {",
+          "      \"type\": \"array\",",
+          "      \"items\": {",
+          "        \"type\": \"string\"",
+          "      }",
+          "    },",
+          "    \"tags\": {",
+          "      \"type\": \"array\",",
+          "      \"items\": {",
+          "        \"type\": \"object\",",
+          "        \"properties\": {",
+          "          \"id\": {",
+          "            \"type\": \"integer\"",
+          "          },",
+          "          \"name\": {",
+          "            \"type\": \"string\"",
+          "          }",
+          "        }",
+          "      }",
+          "    },",
+          "    \"status\": {",
+          "      \"type\": \"string\",",
+          "      \"enum\": [",
+          "        \"available\",",
+          "        \"pending\",",
+          "        \"sold\"",
+          "      ]",
+          "    }",
+          "  }",
+          "};",
+          "pm.collectionVariables.set('petSchema', JSON.stringify(petSchema));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://petstore3.swagger.io/api/v3",
+      "type": "string"
+    },
+    {
+      "key": "petId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expectedPet",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "petSchema",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
