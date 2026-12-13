@@ -1,0 +1,19 @@
+# Newman output (kept out of git; folders stay via .gitkeep)
+results/*
+!results/.gitkeep
+reports/*
+!reports/.gitkeep
+newman/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Local secrets, never commit
+.env
+*.env
